@@ -1,0 +1,5 @@
+name: FlameArrowSword
+version: '1.0.0'
+main: com.example.flamearrow.FlameArrowPlugin
+api-version: '26.3'
+description: 持劍攻擊時在目標頭頂生成隱形燃燒高傷害箭矢
