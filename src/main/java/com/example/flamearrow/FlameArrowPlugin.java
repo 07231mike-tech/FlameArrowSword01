@@ -15,6 +15,8 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.util.Vector;
 import java.util.*;
@@ -79,6 +81,10 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
     private void unpin(UUID id) {
         if (id != null && pinned.remove(id)) {
             Entity e = Bukkit.getEntity(id);
+            if (e instanceof LivingEntity le) {
+                le.removePotionEffect(PotionEffectType.SLOWNESS);
+                le.removePotionEffect(PotionEffectType.JUMP_BOOST);
+            }
             if (e instanceof Mob mob) mob.setAware(true);
             if (e instanceof Player p && p.isOnline()) p.sendActionBar(Component.text("定身已解除！", NamedTextColor.GREEN));
         }
@@ -105,6 +111,9 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
 
         pinned.add(target.getUniqueId());
         target.setVelocity(new Vector(0, 0, 0));
+        // 給予緩速 255（amplifier 254）與禁止跳躍（amplifier 250），持續 5 秒（100 ticks）
+        target.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 100, 254, false, false));
+        target.addPotionEffect(new PotionEffect(PotionEffectType.JUMP_BOOST, 100, 250, false, false));
         target.getWorld().playSound(target.getLocation(), Sound.BLOCK_ANVIL_LAND, 1.0f, 0.9f);
         if (target instanceof Mob mob) mob.setAware(false);
         if (target instanceof Player p) p.sendActionBar(Component.text("你被烈焰審判之劍釘在原地了！", NamedTextColor.RED));
@@ -113,12 +122,12 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
         Location loc = target.getLocation().add(0, target.getHeight() + 8.0, 0);
         Arrow arrow = target.getWorld().spawn(loc, Arrow.class, a -> {
             a.setShooter(attacker);
-            a.setGravity(false); // 關閉重力，維持等速慢速降落
-            a.setDamage(142.8);  // 補償慢速向量（142.8 × 0.35 ≈ 50 點基礎傷害）
+            a.setGravity(false);
+            a.setDamage(142.8);
             a.setFireTicks(200);
             a.setVisibleByDefault(false);
             a.setPickupStatus(AbstractArrow.PickupStatus.DISALLOWED);
-            a.setVelocity(new Vector(0, -0.35, 0)); // 慢速垂直降落（約 1.1 秒命中）
+            a.setVelocity(new Vector(0, -0.35, 0));
             a.addScoreboardTag(ARROW_TAG);
         });
 
@@ -134,7 +143,7 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
         arrowToTarget.put(aid, tid);
         Bukkit.getScheduler().runTaskLater(this, () -> {
             if (arrowToTarget.remove(aid) != null) { unpin(tid); if (arrow.isValid()) arrow.remove(); }
-        }, 100L); // 安全超時同步放寬為 5 秒
+        }, 100L);
     }
 
     @EventHandler
