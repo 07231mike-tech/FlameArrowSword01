@@ -5,51 +5,26 @@ import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
-import org.bukkit.Bukkit;
-import org.bukkit.Location;
-import org.bukkit.Material;
-import org.bukkit.NamespacedKey;
-import org.bukkit.Particle;
-import org.bukkit.Sound;
-import org.bukkit.entity.AbstractArrow;
-import org.bukkit.entity.Arrow;
-import org.bukkit.entity.Entity;
-import org.bukkit.entity.LivingEntity;
-import org.bukkit.entity.Mob;
-import org.bukkit.entity.Player;
-import org.bukkit.event.EventHandler;
-import org.bukkit.event.EventPriority;
-import org.bukkit.event.Listener;
+import org.bukkit.*;
+import org.bukkit.entity.*;
+import org.bukkit.event.*;
 import org.bukkit.event.block.Action;
-import org.bukkit.event.entity.EntityDamageByEntityEvent;
-import org.bukkit.event.entity.EntityDeathEvent;
-import org.bukkit.event.entity.ProjectileHitEvent;
-import org.bukkit.event.player.PlayerInteractEvent;
-import org.bukkit.event.player.PlayerMoveEvent;
-import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.entity.*;
+import org.bukkit.event.player.*;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.util.Vector;
-
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 
 public class FlameArrowPlugin extends JavaPlugin implements Listener {
-
     private static final String ARROW_TAG = "flame_sword_hidden_arrow";
-    private static final long COOLDOWN_MS = 10_000L; // 10 秒冷卻（毫秒）
-    private static final int COOLDOWN_TICKS = 200;    // 10 秒冷卻（200 ticks）
-
+    private static final long COOLDOWN_MS = 10_000L;
+    private static final int COOLDOWN_TICKS = 200;
     private NamespacedKey swordKey;
-
-    private final Set<UUID> pinnedEntities = new HashSet<>();
+    private final Set<UUID> pinned = new HashSet<>();
     private final Map<UUID, UUID> arrowToTarget = new HashMap<>();
     private final Map<UUID, Long> cooldowns = new HashMap<>();
 
@@ -57,126 +32,129 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
     public void onEnable() {
         this.swordKey = new NamespacedKey(this, "exclusive_flame_sword");
         getServer().getPluginManager().registerEvents(this, this);
-
-        getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, event -> {
-            event.registrar().register(
-                Commands.literal("givesword")
-                    .requires(source -> source.getSender().hasPermission("flamearrow.give"))
-                    .executes(ctx -> {
-                        if (ctx.getSource().getSender() instanceof Player player) {
-                            player.getInventory().addItem(createExclusiveSword());
-                            player.sendMessage(Component.text("已獲得專屬武器：烈焰審判之劍！", NamedTextColor.GOLD));
-                        } else {
-                            ctx.getSource().getSender().sendMessage("此指令僅限玩家在遊戲內執行！");
-                        }
-                        return 1;
-                    })
-                    .build(),
-                "取得專屬烈焰審判之劍"
-            );
-        });
-
-        getLogger().info("FlameArrowSword 高空落箭耐久無限版已成功載入！");
+        getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, e -> e.registrar().register(
+            Commands.literal("givesword")
+                .requires(s -> s.getSender().hasPermission("flamearrow.give"))
+                .executes(ctx -> {
+                    if (ctx.getSource().getSender() instanceof Player p) {
+                        p.getInventory().addItem(createSword());
+                        p.sendMessage(Component.text("已獲得專屬武器：烈焰審判之劍！", NamedTextColor.GOLD));
+                    }
+                    return 1;
+                }).build(), "取得專屬烈焰審判之劍"
+        ));
     }
 
-    private ItemStack createExclusiveSword() {
+    private ItemStack createSword() {
         ItemStack sword = new ItemStack(Material.NETHERITE_SWORD);
         ItemMeta meta = sword.getItemMeta();
         if (meta != null) {
-            meta.displayName(Component.text("烈焰審判之劍", NamedTextColor.GOLD, TextDecoration.BOLD)
-                    .decoration(TextDecoration.ITALIC, false));
+            meta.displayName(Component.text("烈焰審判之劍", NamedTextColor.GOLD, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
             meta.lore(List.of(
-                    Component.text("擊中敵人時將其釘在原地並發出鐵砧巨響", NamedTextColor.GRAY)
-                            .decoration(TextDecoration.ITALIC, false),
-                    Component.text("從 8 格高空降下烈焰軌跡箭矢（傷害 50）", NamedTextColor.RED)
-                            .decoration(TextDecoration.ITALIC, false),
-                    Component.text("冷卻時間：10 秒（冷卻期間無法揮擊）", NamedTextColor.YELLOW)
-                            .decoration(TextDecoration.ITALIC, false)
+                Component.text("擊中敵人時將其釘在原地並發出鐵砧巨響", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                Component.text("從 8 格高空緩緩降下烈焰軌跡箭矢（傷害 50）", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false),
+                Component.text("冷卻時間：10 秒（冷卻期間無法揮擊）", NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false)
             ));
-            meta.setUnbreakable(true); // 設定耐久無限
+            meta.setUnbreakable(true);
             meta.getPersistentDataContainer().set(swordKey, PersistentDataType.BYTE, (byte) 1);
             sword.setItemMeta(meta);
         }
         return sword;
     }
 
-    private boolean isExclusiveSword(ItemStack item) {
-        if (item == null || item.getType().isAir() || !item.hasItemMeta()) return false;
-        return item.getItemMeta().getPersistentDataContainer().has(swordKey, PersistentDataType.BYTE);
+    private boolean isSword(ItemStack item) {
+        return item != null && item.hasItemMeta() && item.getItemMeta().getPersistentDataContainer().has(swordKey, PersistentDataType.BYTE);
     }
 
-    // 檢查玩家是否仍在冷卻中，若是則提示剩餘時間並回傳 true
-    private boolean checkAndNotifyCooldown(Player player) {
-        Long expireTime = cooldowns.get(player.getUniqueId());
-        if (expireTime != null) {
-            long now = System.currentTimeMillis();
-            if (now  {
-            if (pinnedEntities.contains(target.getUniqueId())) {
-                target.setVelocity(new Vector(0, 0, 0));
-            }
-        });
-
-        // 2. 在目標頭頂上方 8.0 格生成隱形燃燒箭矢
-        Location spawnLoc = target.getLocation().add(0, target.getHeight() + 8.0, 0);
-
-        Arrow arrow = target.getWorld().spawn(spawnLoc, Arrow.class, a -> {
-            a.setShooter(attacker);
-            a.setDamage(50.0);
-            a.setFireTicks(200);
-            a.setVisibleByDefault(false);
-            a.setPickupStatus(AbstractArrow.PickupStatus.DISALLOWED);
-            a.setVelocity(new Vector(0, -1.1, 0)); // 從 8 格高空高速垂直落下
-            a.addScoreboardTag(ARROW_TAG);
-        });
-
-        // 3. 每 tick 在箭矢飛行路徑上生成火焰粒子軌跡
-        new BukkitRunnable() {
-            @Override
-            public void run() {
-                if (!arrow.isValid() || arrow.isDead() || arrow.isOnGround()) {
-                    cancel();
-                    return;
-                }
-                arrow.getWorld().spawnParticle(
-                        Particle.FLAME,
-                        arrow.getLocation(),
-                        8,
-                        0.08,
-                        0.08,
-                        0.08,
-                        0.01
-                );
-            }
-        }.runTaskTimer(this, 0L, 1L);
-
-        UUID targetId = target.getUniqueId();
-        UUID arrowId = arrow.getUniqueId();
-        arrowToTarget.put(arrowId, targetId);
-
-        // 安全機制：最多 4 秒（80 ticks）後強制解除定身並清理箭矢
-        Bukkit.getScheduler().runTaskLater(this, () -> {
-            if (arrowToTarget.remove(arrowId) != null) {
-                unpinTarget(targetId);
-                if (arrow.isValid()) {
-                    arrow.remove();
-                }
-            }
-        }, 80L);
+    private boolean isOnCooldown(Player player) {
+        Long expire = cooldowns.get(player.getUniqueId());
+        if (expire != null && System.currentTimeMillis() < expire) {
+            double sec = (expire - System.currentTimeMillis()) / 1000.0;
+            player.sendActionBar(Component.text(String.format("烈焰審判冷卻中：剩餘 %.1f 秒", sec), NamedTextColor.YELLOW));
+            return true;
+        }
+        return false;
     }
 
-    @EventHandler
-    public void onArrowHit(ProjectileHitEvent event) {
-        if (event.getEntity() instanceof Arrow arrow && arrow.getScoreboardTags().contains(ARROW_TAG)) {
-            UUID targetId = arrowToTarget.remove(arrow.getUniqueId());
-            unpinTarget(targetId);
-            arrow.remove();
+    private void unpin(UUID id) {
+        if (id != null && pinned.remove(id)) {
+            Entity e = Bukkit.getEntity(id);
+            if (e instanceof Mob mob) mob.setAware(true);
+            if (e instanceof Player p && p.isOnline()) p.sendActionBar(Component.text("定身已解除！", NamedTextColor.GREEN));
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onSwing(PlayerInteractEvent e) {
+        if ((e.getAction() == Action.LEFT_CLICK_AIR || e.getAction() == Action.LEFT_CLICK_BLOCK) && isSword(e.getItem())) {
+            if (isOnCooldown(e.getPlayer())) e.setCancelled(true);
         }
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
-    public void onPlayerMove(PlayerMoveEvent event) {
-        if (pinnedEntities.contains(event.getPlayer().getUniqueId())) {
-            Location from = event.getFrom();
-            Location to = event.getTo();
-            if (from.getX() != to.getX() || from.getY() != to.getY() || from.getZ() != to.getZ()) {
-                Location locked = from.clone();
+    public void onHit(EntityDamageByEntityEvent e) {
+        if (!(e.getDamager() instanceof Player attacker) || !(e.getEntity() instanceof LivingEntity target)) return;
+        ItemStack weapon = attacker.getInventory().getItemInMainHand();
+        if (!isSword(weapon)) return;
+        if (isOnCooldown(attacker)) {
+            e.setCancelled(true);
+            return;
+        }
+        cooldowns.put(attacker.getUniqueId(), System.currentTimeMillis() + COOLDOWN_MS);
+        attacker.setCooldown(weapon.getType(), COOLDOWN_TICKS);
+
+        pinned.add(target.getUniqueId());
+        target.setVelocity(new Vector(0, 0, 0));
+        target.getWorld().playSound(target.getLocation(), Sound.BLOCK_ANVIL_LAND, 1.0f, 0.9f);
+        if (target instanceof Mob mob) mob.setAware(false);
+        if (target instanceof Player p) p.sendActionBar(Component.text("你被烈焰審判之劍釘在原地了！", NamedTextColor.RED));
+        Bukkit.getScheduler().runTask(this, () -> { if (pinned.contains(target.getUniqueId())) target.setVelocity(new Vector(0, 0, 0)); });
+
+        Location loc = target.getLocation().add(0, target.getHeight() + 8.0, 0);
+        Arrow arrow = target.getWorld().spawn(loc, Arrow.class, a -> {
+            a.setShooter(attacker);
+            a.setGravity(false); // 關閉重力，維持等速慢速降落
+            a.setDamage(142.8);  // 補償慢速向量（142.8 × 0.35 ≈ 50 點基礎傷害）
+            a.setFireTicks(200);
+            a.setVisibleByDefault(false);
+            a.setPickupStatus(AbstractArrow.PickupStatus.DISALLOWED);
+            a.setVelocity(new Vector(0, -0.35, 0)); // 慢速垂直降落（約 1.1 秒命中）
+            a.addScoreboardTag(ARROW_TAG);
+        });
+
+        new BukkitRunnable() {
+            @Override
+            public void run() {
+                if (!arrow.isValid() || arrow.isDead() || arrow.isOnGround()) { cancel(); return; }
+                arrow.getWorld().spawnParticle(Particle.FLAME, arrow.getLocation(), 8, 0.08, 0.08, 0.08, 0.01);
+            }
+        }.runTaskTimer(this, 0L, 1L);
+
+        UUID tid = target.getUniqueId(), aid = arrow.getUniqueId();
+        arrowToTarget.put(aid, tid);
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            if (arrowToTarget.remove(aid) != null) { unpin(tid); if (arrow.isValid()) arrow.remove(); }
+        }, 100L); // 安全超時同步放寬為 5 秒
+    }
+
+    @EventHandler
+    public void onArrowHit(ProjectileHitEvent e) {
+        if (e.getEntity() instanceof Arrow a && a.getScoreboardTags().contains(ARROW_TAG)) {
+            unpin(arrowToTarget.remove(a.getUniqueId()));
+            a.remove();
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onMove(PlayerMoveEvent e) {
+        if (pinned.contains(e.getPlayer().getUniqueId())) {
+            Location f = e.getFrom(), t = e.getTo();
+            if (f.getX() != t.getX() || f.getY() != t.getY() || f.getZ() != t.getZ()) {
+                Location l = f.clone(); l.setYaw(t.getYaw()); l.setPitch(t.getPitch()); e.setTo(l);
+            }
+        }
+    }
+
+    @EventHandler public void onDeath(EntityDeathEvent e) { unpin(e.getEntity().getUniqueId()); }
+    @EventHandler public void onQuit(PlayerQuitEvent e) { unpin(e.getPlayer().getUniqueId()); cooldowns.remove(e.getPlayer().getUniqueId()); }
+}
