@@ -27,7 +27,7 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
     private static final String ARROW_TAG = "flame_sword_hidden_arrow";
     private static final long COOLDOWN_MS = 10_000L;
     private static final int COOLDOWN_TICKS = 200;
-    private static final double SKILL_RANGE = 15.0; // 右鍵技能鎖定距離（15 格）
+    private static final double SKILL_RANGE = 15.0;
 
     private NamespacedKey swordKey;
     private final Set<UUID> pinned = new HashSet<>();
@@ -72,6 +72,16 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
         return item != null && item.hasItemMeta() && item.getItemMeta().getPersistentDataContainer().has(swordKey, PersistentDataType.BYTE);
     }
 
+    private boolean checkCooldown(Player player) {
+        Long expire = cooldowns.get(player.getUniqueId());
+        if (expire != null && expire > System.currentTimeMillis()) {
+            double sec = (expire - System.currentTimeMillis()) / 1000.0;
+            player.sendActionBar(Component.text(String.format("烈焰審判冷卻中：剩餘 %.1f 秒", sec), NamedTextColor.YELLOW));
+            return true;
+        }
+        return false;
+    }
+
     private void unpin(UUID id) {
         if (id != null && pinned.remove(id)) {
             Entity e = Bukkit.getEntity(id);
@@ -84,8 +94,10 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
         }
     }
 
-    // 執行定身與高空落箭技能
-    private void castJudgementSkill(Player caster, LivingEntity target) {
+    private void castSkill(Player caster, ItemStack weapon, LivingEntity target) {
+        cooldowns.put(caster.getUniqueId(), System.currentTimeMillis() + COOLDOWN_MS);
+        caster.setCooldown(weapon.getType(), COOLDOWN_TICKS);
+
         pinned.add(target.getUniqueId());
         target.setVelocity(new Vector(0, 0, 0));
         target.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 100, 254, false, false));
@@ -122,28 +134,31 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
         }, 100L);
     }
 
-    // 右鍵對準空氣或方塊發動技能（射線追蹤鎖定目標）
     @EventHandler(priority = EventPriority.HIGH)
     public void onRightClick(PlayerInteractEvent e) {
         if (e.getHand() != EquipmentSlot.HAND) return;
         if (e.getAction() != Action.RIGHT_CLICK_AIR && e.getAction() != Action.RIGHT_CLICK_BLOCK) return;
-        if (!isSword(e.getItem())) return;
+        ItemStack weapon = e.getItem();
+        if (!isSword(weapon)) return;
 
         Player player = e.getPlayer();
-        Long expire = cooldowns.get(player.getUniqueId());
-        if (expire != null && System.currentTimeMillis()  entity instanceof LivingEntity && !entity.getUniqueId().equals(player.getUniqueId())
+        if (checkCooldown(player)) return;
+
+        RayTraceResult res = player.getWorld().rayTraceEntities(
+            player.getEyeLocation(),
+            player.getEyeLocation().getDirection(),
+            SKILL_RANGE,
+            0.8,
+            ent -> ent instanceof LivingEntity && !ent.getUniqueId().equals(player.getUniqueId())
         );
 
-        if (result != null && result.getHitEntity() instanceof LivingEntity target) {
-            cooldowns.put(player.getUniqueId(), System.currentTimeMillis() + COOLDOWN_MS);
-            player.setCooldown(e.getItem().getType(), COOLDOWN_TICKS);
-            castJudgementSkill(player, target);
+        if (res != null && res.getHitEntity() instanceof LivingEntity target) {
+            castSkill(player, weapon, target);
         } else {
             player.sendActionBar(Component.text("前方 15 格內沒有鎖定到目標！", NamedTextColor.GRAY));
         }
     }
 
-    // 貼身直接右鍵點擊實體時也觸發技能
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onRightClickEntity(PlayerInteractEntityEvent e) {
         if (e.getHand() != EquipmentSlot.HAND) return;
@@ -151,16 +166,8 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
         ItemStack weapon = player.getInventory().getItemInMainHand();
         if (!isSword(weapon) || !(e.getRightClicked() instanceof LivingEntity target)) return;
 
-        Long expire = cooldowns.get(player.getUniqueId());
-        if (expire != null && System.currentTimeMillis() < expire) {
-            double sec = (expire - System.currentTimeMillis()) / 1000.0;
-            player.sendActionBar(Component.text(String.format("烈焰審判冷卻中：剩餘 %.1f 秒", sec), NamedTextColor.YELLOW));
-            return;
-        }
-
-        cooldowns.put(player.getUniqueId(), System.currentTimeMillis() + COOLDOWN_MS);
-        player.setCooldown(weapon.getType(), COOLDOWN_TICKS);
-        castJudgementSkill(player, target);
+        if (checkCooldown(player)) return;
+        castSkill(player, weapon, target);
     }
 
     @EventHandler
@@ -184,4 +191,3 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
     @EventHandler public void onDeath(EntityDeathEvent e) { unpin(e.getEntity().getUniqueId()); }
     @EventHandler public void onQuit(PlayerQuitEvent e) { unpin(e.getPlayer().getUniqueId()); cooldowns.remove(e.getPlayer().getUniqueId()); }
 }
-
