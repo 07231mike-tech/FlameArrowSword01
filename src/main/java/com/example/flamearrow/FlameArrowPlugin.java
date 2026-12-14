@@ -155,7 +155,8 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onLaunch(ProjectileLaunchEvent e) {
-        if (e.getEntity().getShooter() instanceof Player p && pinned.contains(p.getUniqueId()) && (e.getEntity() instanceof EnderPearl || e.getEntity() instanceof WindCharge)) {
+        EntityType type = e.getEntityType();
+        if (e.getEntity().getShooter() instanceof Player p && pinned.contains(p.getUniqueId()) && (type == EntityType.ENDER_PEARL || type == EntityType.WIND_CHARGE)) {
             e.setCancelled(true); p.sendActionBar(Component.text("禁錮期間無法使用珍珠或風彈！", NamedTextColor.RED));
         }
     }
@@ -173,8 +174,8 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
         if (e.getEntity() instanceof Arrow a && a.getScoreboardTags().contains(TAG)) {
             Location l = (e.getHitEntity() != null) ? e.getHitEntity().getLocation().add(0, 1.0, 0) : a.getLocation();
             World w = l.getWorld();
-            w.spawnParticle(Particle.EXPLOSION, l, 3, 0.2, 0.2, 0.2, 0.0);
-            w.spawnParticle(Particle.FLAME, l, 50, 0.5, 0.5, 0.5, 0.2);
+            w.spawnParticle(Particle.FLAME, l, 60, 0.5, 0.5, 0.5, 0.25);
+            w.spawnParticle(Particle.SOUL_FIRE_FLAME, l, 30, 0.4, 0.4, 0.4, 0.2);
             w.spawnParticle(Particle.LAVA, l, 25, 0.4, 0.4, 0.4, 0.0);
             w.playSound(l, Sound.ENTITY_GENERIC_EXPLODE, 1.0f, 1.2f);
             if (e.getHitEntity() instanceof LivingEntity t && t.isBlocking()) {
@@ -189,3 +190,4 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
     @EventHandler public void onDeath(EntityDeathEvent e) { unpin(e.getEntity().getUniqueId()); }
     @EventHandler public void onQuit(PlayerQuitEvent e) { unpin(e.getPlayer().getUniqueId()); cd.remove(e.getPlayer().getUniqueId()); }
 }
+
