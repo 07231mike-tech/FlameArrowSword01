@@ -143,7 +143,7 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
     @EventHandler(priority = EventPriority.HIGH)
     public void onClick(PlayerInteractEvent e) {
         Player p = e.getPlayer(); ItemStack it = e.getItem();
-        if (pinned.contains(p.getUniqueId()) && it != null && (it.getType() == Material.ENDER_PEARL || it.getType() == Material.WIND_CHARGE)) {
+        if (pinned.containsKey(p.getUniqueId()) && it != null && (it.getType() == Material.ENDER_PEARL || it.getType() == Material.WIND_CHARGE)) {
             e.setCancelled(true); p.sendActionBar(Component.text("禁錮期間無法使用珍珠或風彈！", NamedTextColor.RED)); return;
         }
         if (e.getHand() != EquipmentSlot.HAND || (e.getAction() != Action.RIGHT_CLICK_AIR && e.getAction() != Action.RIGHT_CLICK_BLOCK)) return;
@@ -156,7 +156,7 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onLaunch(ProjectileLaunchEvent e) {
         EntityType type = e.getEntityType();
-        if (e.getEntity().getShooter() instanceof Player p && pinned.contains(p.getUniqueId()) && (type == EntityType.ENDER_PEARL || type == EntityType.WIND_CHARGE)) {
+        if (e.getEntity().getShooter() instanceof Player p && pinned.containsKey(p.getUniqueId()) && (type == EntityType.ENDER_PEARL || type == EntityType.WIND_CHARGE)) {
             e.setCancelled(true); p.sendActionBar(Component.text("禁錮期間無法使用珍珠或風彈！", NamedTextColor.RED));
         }
     }
@@ -178,9 +178,9 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
             w.spawnParticle(Particle.SOUL_FIRE_FLAME, l, 30, 0.4, 0.4, 0.4, 0.2);
             w.spawnParticle(Particle.LAVA, l, 25, 0.4, 0.4, 0.4, 0.0);
             w.playSound(l, Sound.ENTITY_GENERIC_EXPLODE, 1.0f, 1.2f);
-            if (e.getHitEntity() instanceof LivingEntity t && t.isBlocking()) {
-                t.setFireTicks(200);
-                t.damage(1000.0, (a.getShooter() instanceof Entity sh) ? sh : a);
+            if (e.getHitEntity() instanceof Player tp && tp.isBlocking()) {
+                tp.setFireTicks(200);
+                tp.damage(1000.0, (a.getShooter() instanceof Entity sh) ? sh : a);
             }
             unpin(arrowTarget.remove(a.getUniqueId()));
             a.remove();
@@ -190,4 +190,3 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
     @EventHandler public void onDeath(EntityDeathEvent e) { unpin(e.getEntity().getUniqueId()); }
     @EventHandler public void onQuit(PlayerQuitEvent e) { unpin(e.getPlayer().getUniqueId()); cd.remove(e.getPlayer().getUniqueId()); }
 }
-
