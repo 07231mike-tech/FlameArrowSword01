@@ -14,10 +14,27 @@ jobs:
         with:
           java-version: '25'
           distribution: 'temurin'
+          cache: 'maven'
+      - name: Configure Maven Mirror
+        run: |
+          mkdir -p ~/.m2
+          cat << 'EOF' > ~/.m2/settings.xml
+          <settings>
+            <mirrors>
+              <mirror>
+                <id>maven-central-gcs</id>
+                <name>Google Maven Central Mirror</name>
+                <url>https://googleapis.com</url>
+                <mirrorOf>central</mirrorOf>
+              </mirror>
+            </mirrors>
+          </settings>
+          EOF
       - name: Build with Maven
         run: mvn -B package
       - name: Upload JAR
         uses: actions/upload-artifact@v4
         with:
           name: FlameArrowSword-Plugin
-          path: target/*
+          path: target/*.jar
+
