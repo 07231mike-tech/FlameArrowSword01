@@ -184,3 +184,4 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
     @EventHandler public void onDeath(EntityDeathEvent e) { unpin(e.getEntity().getUniqueId()); }
     @EventHandler public void onQuit(PlayerQuitEvent e) { unpin(e.getPlayer().getUniqueId()); cooldowns.remove(e.getPlayer().getUniqueId()); }
 }
+
