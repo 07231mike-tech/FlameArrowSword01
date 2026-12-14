@@ -24,7 +24,7 @@ jobs:
               <mirror>
                 <id>maven-central-gcs</id>
                 <name>Google Maven Central Mirror</name>
-                <url>https://googleapis.com</url>
+                <url>https://maven-central.https://googleapis.com/maven2</url>
                 <mirrorOf>central</mirrorOf>
               </mirror>
             </mirrors>
@@ -37,4 +37,5 @@ jobs:
         with:
           name: FlameArrowSword-Plugin
           path: target/*.jar
+
 
