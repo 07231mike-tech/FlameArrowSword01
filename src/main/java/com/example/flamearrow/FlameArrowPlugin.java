@@ -24,82 +24,77 @@ import org.bukkit.util.Vector;
 import java.util.*;
 
 public class FlameArrowPlugin extends JavaPlugin implements Listener {
-    private static final String ARROW_TAG = "flame_sword_hidden_arrow";
-    private static final long COOLDOWN_MS = 10_000L;
-    private static final int COOLDOWN_TICKS = 200;
-    private NamespacedKey swordKey;
+    private static final String TAG = "flame_sword_arrow";
+    private NamespacedKey key;
     private final Map<UUID, Location> pinned = new HashMap<>();
-    private final Map<UUID, UUID> arrowToTarget = new HashMap<>();
-    private final Map<UUID, Long> cooldowns = new HashMap<>();
+    private final Map<UUID, UUID> arrowTarget = new HashMap<>();
+    private final Map<UUID, Long> cd = new HashMap<>();
 
     @Override
     public void onEnable() {
-        this.swordKey = new NamespacedKey(this, "exclusive_flame_sword");
+        key = new NamespacedKey(this, "exclusive_flame_sword");
         getServer().getPluginManager().registerEvents(this, this);
         getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, e -> e.registrar().register(
-            Commands.literal("givesword")
-                .requires(s -> s.getSender().hasPermission("flamearrow.give"))
-                .executes(ctx -> {
-                    if (ctx.getSource().getSender() instanceof Player p) {
-                        p.getInventory().addItem(createSword());
+            Commands.literal("givesword").requires(s -> s.getSender().hasPermission("flamearrow.give"))
+                .executes(c -> {
+                    if (c.getSource().getSender() instanceof Player p) {
+                        p.getInventory().addItem(makeSword());
                         p.sendMessage(Component.text("已獲得專屬武器：烈焰審判之劍！", NamedTextColor.GOLD));
                     }
                     return 1;
-                }).build(), "取得專屬烈焰審判之劍"
+                }).build()
         ));
 
         new BukkitRunnable() {
-            double angle = 0;
+            double ang = 0;
             @Override
             public void run() {
                 if (pinned.isEmpty()) return;
-                angle += 0.25;
-                Iterator<Map.Entry<UUID, Location>> it = pinned.entrySet().iterator();
+                ang += 0.25;
+                var it = pinned.entrySet().iterator();
                 while (it.hasNext()) {
-                    Map.Entry<UUID, Location> entry = it.next();
-                    Entity ent = Bukkit.getEntity(entry.getKey());
+                    var en = it.next();
+                    Entity ent = Bukkit.getEntity(en.getKey());
                     if (ent == null || !ent.isValid() || ent.isDead()) { it.remove(); continue; }
-                    Location anchor = entry.getValue().clone(), cur = ent.getLocation();
-                    anchor.setYaw(cur.getYaw()); anchor.setPitch(cur.getPitch());
+                    Location loc = en.getValue().clone(), cur = ent.getLocation();
+                    loc.setYaw(cur.getYaw()); loc.setPitch(cur.getPitch());
                     ent.setVelocity(new Vector(0, 0, 0));
-                    if (cur.distanceSquared(anchor) > 0.0001) ent.teleport(anchor);
-
-                    World w = anchor.getWorld();
+                    if (cur.distanceSquared(loc) > 0.0001) ent.teleport(loc);
                     for (int i = 0; i < 16; i++) {
-                        double theta = (2 * Math.PI * i / 16) + angle;
-                        Location pLoc = anchor.clone().add(Math.cos(theta) * 1.1, 0.15, Math.sin(theta) * 1.1);
-                        w.spawnParticle((i % 2 == 0) ? Particle.FLAME : Particle.SOUL_FIRE_FLAME, pLoc, 1, 0.02, 0.02, 0.02, 0.0);
+                        double t = (2 * Math.PI * i / 16) + ang;
+                        loc.getWorld().spawnParticle((i % 2 == 0) ? Particle.FLAME : Particle.SOUL_FIRE_FLAME,
+                            loc.clone().add(Math.cos(t) * 1.1, 0.15, Math.sin(t) * 1.1), 1, 0.02, 0.02, 0.02, 0.0);
                     }
                 }
             }
         }.runTaskTimer(this, 0L, 1L);
     }
 
-    private ItemStack createSword() {
-        ItemStack sword = new ItemStack(Material.NETHERITE_SWORD);
-        ItemMeta meta = sword.getItemMeta();
-        if (meta != null) {
-            meta.displayName(Component.text("烈焰審判之劍", NamedTextColor.GOLD, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
-            meta.lore(List.of(
-                Component.text("右鍵鎖定目標：腳下展開火焰鎖鏈並發出鐵砧巨響", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
-                Component.text("從 8 格高空緩緩降下烈焰軌跡箭矢（傷害 50）", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false),
-                Component.text("冷卻時間：10 秒（冷卻期間可正常左鍵揮砍）", NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false)
+    private ItemStack makeSword() {
+        ItemStack s = new ItemStack(Material.NETHERITE_SWORD);
+        ItemMeta m = s.getItemMeta();
+        if (m != null) {
+            m.displayName(Component.text("烈焰審判之劍", NamedTextColor.GOLD, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
+            m.lore(List.of(
+                Component.text("右鍵鎖定（30 格）：火焰鎖鏈禁錮並封鎖珍珠/風彈", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                Component.text("高空降下無視盾牌爆裂烈焰箭（傷害 1000）", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false),
+                Component.text("冷卻 10 秒（冷卻期間可正常左鍵揮砍）", NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false)
             ));
-            meta.setUnbreakable(true);
-            meta.getPersistentDataContainer().set(swordKey, PersistentDataType.BYTE, (byte) 1);
-            sword.setItemMeta(meta);
+            m.setUnbreakable(true);
+            m.getPersistentDataContainer().set(key, PersistentDataType.BYTE, (byte) 1);
+            s.setItemMeta(m);
         }
-        return sword;
+        return s;
     }
 
-    private boolean isSword(ItemStack item) {
-        return item != null && item.hasItemMeta() && item.getItemMeta().getPersistentDataContainer().has(swordKey, PersistentDataType.BYTE);
+    private boolean isSword(ItemStack i) {
+        return i != null && i.hasItemMeta() && i.getItemMeta().getPersistentDataContainer().has(key, PersistentDataType.BYTE);
     }
 
-    private boolean checkCooldown(Player p) {
-        Long exp = cooldowns.get(p.getUniqueId());
+    private boolean onCd(Player p) {
+        Long exp = cd.get(p.getUniqueId());
         if (exp != null && exp > System.currentTimeMillis()) {
-            p.sendActionBar(Component.text(String.format("烈焰審判冷卻中：剩餘 %.1f 秒", (exp - System.currentTimeMillis()) / 1000.0), NamedTextColor.YELLOW));
+            p.sendActionBar(Component.text(String.format("冷卻中：剩餘 %.1f 秒", (exp - System.currentTimeMillis()) / 1000.0), NamedTextColor.YELLOW));
             return true;
         }
         return false;
@@ -108,85 +103,89 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
     private void unpin(UUID id) {
         if (id != null && pinned.remove(id) != null) {
             Entity e = Bukkit.getEntity(id);
-            if (e instanceof LivingEntity le) {
-                le.removePotionEffect(PotionEffectType.SLOWNESS);
-                le.removePotionEffect(PotionEffectType.JUMP_BOOST);
-            }
-            if (e instanceof Mob mob) mob.setAware(true);
+            if (e instanceof LivingEntity le) { le.removePotionEffect(PotionEffectType.SLOWNESS); le.removePotionEffect(PotionEffectType.JUMP_BOOST); }
+            if (e instanceof Mob m) m.setAware(true);
             if (e instanceof Player p && p.isOnline()) p.sendActionBar(Component.text("定身已解除！", NamedTextColor.GREEN));
         }
     }
 
-    private void castSkill(Player caster, ItemStack weapon, LivingEntity target) {
-        cooldowns.put(caster.getUniqueId(), System.currentTimeMillis() + COOLDOWN_MS);
-        caster.setCooldown(weapon.getType(), COOLDOWN_TICKS);
+    private void cast(Player p, ItemStack w, LivingEntity t) {
+        cd.put(p.getUniqueId(), System.currentTimeMillis() + 10_000L);
+        p.setCooldown(w.getType(), 200);
+        pinned.put(t.getUniqueId(), t.getLocation().clone());
+        t.setVelocity(new Vector(0, 0, 0));
+        t.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 100, 10, false, false));
+        t.addPotionEffect(new PotionEffect(PotionEffectType.JUMP_BOOST, 100, 200, false, false));
+        t.getWorld().playSound(t.getLocation(), Sound.BLOCK_ANVIL_LAND, 1.0f, 0.9f);
+        if (t instanceof Mob m) { m.setTarget(null); m.setAware(false); }
+        if (t instanceof Player tp) tp.sendActionBar(Component.text("你被火焰鎖鏈禁錮，無法移動或使用珍珠/風彈！", NamedTextColor.RED));
 
-        pinned.put(target.getUniqueId(), target.getLocation().clone());
-        target.setVelocity(new Vector(0, 0, 0));
-        target.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 100, 10, false, false));
-        target.addPotionEffect(new PotionEffect(PotionEffectType.JUMP_BOOST, 100, 200, false, false));
-        target.getWorld().playSound(target.getLocation(), Sound.BLOCK_ANVIL_LAND, 1.0f, 0.9f);
-        if (target instanceof Mob mob) { mob.setTarget(null); mob.setAware(false); }
-        if (target instanceof Player p) p.sendActionBar(Component.text("你被烈焰審判之劍的火焰鎖鏈禁錮了！", NamedTextColor.RED));
-
-        Location loc = target.getLocation().add(0, target.getHeight() + 8.0, 0);
-        Arrow arrow = target.getWorld().spawn(loc, Arrow.class, a -> {
-            a.setShooter(caster);
-            a.setGravity(false);
-            a.setDamage(142.8);
-            a.setFireTicks(200);
-            a.setVisibleByDefault(false);
-            a.setPickupStatus(AbstractArrow.PickupStatus.DISALLOWED);
-            a.setVelocity(new Vector(0, -0.35, 0));
-            a.addScoreboardTag(ARROW_TAG);
+        Arrow a = t.getWorld().spawn(t.getLocation().add(0, t.getHeight() + 8.0, 0), Arrow.class, ar -> {
+            ar.setShooter(p); ar.setGravity(false); ar.setPierceLevel(1); ar.setDamage(2857.1);
+            ar.setFireTicks(200); ar.setVisibleByDefault(false);
+            ar.setPickupStatus(AbstractArrow.PickupStatus.DISALLOWED);
+            ar.setVelocity(new Vector(0, -0.35, 0)); ar.addScoreboardTag(TAG);
         });
 
         new BukkitRunnable() {
             @Override
             public void run() {
-                if (!arrow.isValid() || arrow.isDead() || arrow.isOnGround()) { cancel(); return; }
-                arrow.getWorld().spawnParticle(Particle.FLAME, arrow.getLocation(), 8, 0.08, 0.08, 0.08, 0.01);
+                if (!a.isValid() || a.isDead() || a.isOnGround()) { cancel(); return; }
+                a.getWorld().spawnParticle(Particle.FLAME, a.getLocation(), 8, 0.08, 0.08, 0.08, 0.01);
             }
         }.runTaskTimer(this, 0L, 1L);
 
-        UUID tid = target.getUniqueId(), aid = arrow.getUniqueId();
-        arrowToTarget.put(aid, tid);
-        Bukkit.getScheduler().runTaskLater(this, () -> {
-            if (arrowToTarget.remove(aid) != null) { unpin(tid); if (arrow.isValid()) arrow.remove(); }
-        }, 100L);
+        UUID tid = t.getUniqueId(), aid = a.getUniqueId();
+        arrowTarget.put(aid, tid);
+        Bukkit.getScheduler().runTaskLater(this, () -> { if (arrowTarget.remove(aid) != null) { unpin(tid); if (a.isValid()) a.remove(); } }, 100L);
     }
 
     @EventHandler(priority = EventPriority.HIGH)
-    public void onRightClick(PlayerInteractEvent e) {
-        if (e.getHand() != EquipmentSlot.HAND) return;
-        if (e.getAction() != Action.RIGHT_CLICK_AIR && e.getAction() != Action.RIGHT_CLICK_BLOCK) return;
-        ItemStack weapon = e.getItem();
-        if (!isSword(weapon) || checkCooldown(e.getPlayer())) return;
+    public void onClick(PlayerInteractEvent e) {
+        Player p = e.getPlayer(); ItemStack it = e.getItem();
+        if (pinned.contains(p.getUniqueId()) && it != null && (it.getType() == Material.ENDER_PEARL || it.getType() == Material.WIND_CHARGE)) {
+            e.setCancelled(true); p.sendActionBar(Component.text("禁錮期間無法使用珍珠或風彈！", NamedTextColor.RED)); return;
+        }
+        if (e.getHand() != EquipmentSlot.HAND || (e.getAction() != Action.RIGHT_CLICK_AIR && e.getAction() != Action.RIGHT_CLICK_BLOCK)) return;
+        if (!isSword(it) || onCd(p)) return;
+        RayTraceResult r = p.getWorld().rayTraceEntities(p.getEyeLocation(), p.getEyeLocation().getDirection(), 30.0, 0.8, ent -> ent instanceof LivingEntity && !ent.getUniqueId().equals(p.getUniqueId()));
+        if (r != null && r.getHitEntity() instanceof LivingEntity t) cast(p, it, t);
+        else p.sendActionBar(Component.text("前方 30 格內沒有鎖定到目標！", NamedTextColor.GRAY));
+    }
 
-        Player p = e.getPlayer();
-        RayTraceResult res = p.getWorld().rayTraceEntities(p.getEyeLocation(), p.getEyeLocation().getDirection(), 15.0, 0.8, ent -> ent instanceof LivingEntity && !ent.getUniqueId().equals(p.getUniqueId()));
-        if (res != null && res.getHitEntity() instanceof LivingEntity target) castSkill(p, weapon, target);
-        else p.sendActionBar(Component.text("前方 15 格內沒有鎖定到目標！", NamedTextColor.GRAY));
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onLaunch(ProjectileLaunchEvent e) {
+        if (e.getEntity().getShooter() instanceof Player p && pinned.contains(p.getUniqueId()) && (e.getEntity() instanceof EnderPearl || e.getEntity() instanceof WindCharge)) {
+            e.setCancelled(true); p.sendActionBar(Component.text("禁錮期間無法使用珍珠或風彈！", NamedTextColor.RED));
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
-    public void onRightClickEntity(PlayerInteractEntityEvent e) {
-        if (e.getHand() != EquipmentSlot.HAND) return;
-        Player p = e.getPlayer();
-        ItemStack weapon = p.getInventory().getItemInMainHand();
-        if (isSword(weapon) && e.getRightClicked() instanceof LivingEntity target && !checkCooldown(p)) {
-            castSkill(p, weapon, target);
+    public void onClickEnt(PlayerInteractEntityEvent e) {
+        if (e.getHand() == EquipmentSlot.HAND && e.getRightClicked() instanceof LivingEntity t) {
+            ItemStack w = e.getPlayer().getInventory().getItemInMainHand();
+            if (isSword(w) && !onCd(e.getPlayer())) cast(e.getPlayer(), w, t);
         }
     }
 
     @EventHandler
-    public void onArrowHit(ProjectileHitEvent e) {
-        if (e.getEntity() instanceof Arrow a && a.getScoreboardTags().contains(ARROW_TAG)) {
-            unpin(arrowToTarget.remove(a.getUniqueId()));
+    public void onHit(ProjectileHitEvent e) {
+        if (e.getEntity() instanceof Arrow a && a.getScoreboardTags().contains(TAG)) {
+            Location l = (e.getHitEntity() != null) ? e.getHitEntity().getLocation().add(0, 1.0, 0) : a.getLocation();
+            World w = l.getWorld();
+            w.spawnParticle(Particle.FIREWORK, l, 45, 0.4, 0.4, 0.4, 0.25);
+            w.spawnParticle(Particle.FLAME, l, 35, 0.5, 0.5, 0.5, 0.15);
+            w.spawnParticle(Particle.LAVA, l, 15, 0.3, 0.3, 0.3, 0.0);
+            w.playSound(l, Sound.ENTITY_GENERIC_EXPLODE, 1.0f, 1.2f);
+            if (e.getHitEntity() instanceof LivingEntity t && t.isBlocking()) {
+                t.setFireTicks(200);
+                t.damage(1000.0, (a.getShooter() instanceof Entity sh) ? sh : a);
+            }
+            unpin(arrowTarget.remove(a.getUniqueId()));
             a.remove();
         }
     }
 
     @EventHandler public void onDeath(EntityDeathEvent e) { unpin(e.getEntity().getUniqueId()); }
-    @EventHandler public void onQuit(PlayerQuitEvent e) { unpin(e.getPlayer().getUniqueId()); cooldowns.remove(e.getPlayer().getUniqueId()); }
+    @EventHandler public void onQuit(PlayerQuitEvent e) { unpin(e.getPlayer().getUniqueId()); cd.remove(e.getPlayer().getUniqueId()); }
 }
