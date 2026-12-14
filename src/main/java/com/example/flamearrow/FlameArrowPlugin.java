@@ -11,6 +11,7 @@ import org.bukkit.event.*;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.*;
 import org.bukkit.event.player.*;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
@@ -18,6 +19,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.scheduler.BukkitRunnable;
+import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Vector;
 import java.util.*;
 
@@ -25,6 +27,8 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
     private static final String ARROW_TAG = "flame_sword_hidden_arrow";
     private static final long COOLDOWN_MS = 10_000L;
     private static final int COOLDOWN_TICKS = 200;
+    private static final double SKILL_RANGE = 15.0; // 右鍵技能鎖定距離（15 格）
+
     private NamespacedKey swordKey;
     private final Set<UUID> pinned = new HashSet<>();
     private final Map<UUID, UUID> arrowToTarget = new HashMap<>();
@@ -53,9 +57,9 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
         if (meta != null) {
             meta.displayName(Component.text("烈焰審判之劍", NamedTextColor.GOLD, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
             meta.lore(List.of(
-                Component.text("擊中敵人時將其釘在原地並發出鐵砧巨響", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                Component.text("右鍵鎖定目標：將其釘在原地並發出鐵砧巨響", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
                 Component.text("從 8 格高空緩緩降下烈焰軌跡箭矢（傷害 50）", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false),
-                Component.text("冷卻時間：10 秒（冷卻期間無法揮擊）", NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false)
+                Component.text("冷卻時間：10 秒（冷卻期間可正常左鍵揮砍）", NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false)
             ));
             meta.setUnbreakable(true);
             meta.getPersistentDataContainer().set(swordKey, PersistentDataType.BYTE, (byte) 1);
@@ -66,16 +70,6 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
 
     private boolean isSword(ItemStack item) {
         return item != null && item.hasItemMeta() && item.getItemMeta().getPersistentDataContainer().has(swordKey, PersistentDataType.BYTE);
-    }
-
-    private boolean isOnCooldown(Player player) {
-        Long expire = cooldowns.get(player.getUniqueId());
-        if (expire != null && System.currentTimeMillis() < expire) {
-            double sec = (expire - System.currentTimeMillis()) / 1000.0;
-            player.sendActionBar(Component.text(String.format("烈焰審判冷卻中：剩餘 %.1f 秒", sec), NamedTextColor.YELLOW));
-            return true;
-        }
-        return false;
     }
 
     private void unpin(UUID id) {
@@ -90,28 +84,10 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
         }
     }
 
-    @EventHandler(priority = EventPriority.HIGHEST)
-    public void onSwing(PlayerInteractEvent e) {
-        if ((e.getAction() == Action.LEFT_CLICK_AIR || e.getAction() == Action.LEFT_CLICK_BLOCK) && isSword(e.getItem())) {
-            if (isOnCooldown(e.getPlayer())) e.setCancelled(true);
-        }
-    }
-
-    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
-    public void onHit(EntityDamageByEntityEvent e) {
-        if (!(e.getDamager() instanceof Player attacker) || !(e.getEntity() instanceof LivingEntity target)) return;
-        ItemStack weapon = attacker.getInventory().getItemInMainHand();
-        if (!isSword(weapon)) return;
-        if (isOnCooldown(attacker)) {
-            e.setCancelled(true);
-            return;
-        }
-        cooldowns.put(attacker.getUniqueId(), System.currentTimeMillis() + COOLDOWN_MS);
-        attacker.setCooldown(weapon.getType(), COOLDOWN_TICKS);
-
+    // 執行定身與高空落箭技能
+    private void castJudgementSkill(Player caster, LivingEntity target) {
         pinned.add(target.getUniqueId());
         target.setVelocity(new Vector(0, 0, 0));
-        // 給予緩速 255（amplifier 254）與禁止跳躍（amplifier 250），持續 5 秒（100 ticks）
         target.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 100, 254, false, false));
         target.addPotionEffect(new PotionEffect(PotionEffectType.JUMP_BOOST, 100, 250, false, false));
         target.getWorld().playSound(target.getLocation(), Sound.BLOCK_ANVIL_LAND, 1.0f, 0.9f);
@@ -121,7 +97,7 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
 
         Location loc = target.getLocation().add(0, target.getHeight() + 8.0, 0);
         Arrow arrow = target.getWorld().spawn(loc, Arrow.class, a -> {
-            a.setShooter(attacker);
+            a.setShooter(caster);
             a.setGravity(false);
             a.setDamage(142.8);
             a.setFireTicks(200);
@@ -144,6 +120,47 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
         Bukkit.getScheduler().runTaskLater(this, () -> {
             if (arrowToTarget.remove(aid) != null) { unpin(tid); if (arrow.isValid()) arrow.remove(); }
         }, 100L);
+    }
+
+    // 右鍵對準空氣或方塊發動技能（射線追蹤鎖定目標）
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onRightClick(PlayerInteractEvent e) {
+        if (e.getHand() != EquipmentSlot.HAND) return;
+        if (e.getAction() != Action.RIGHT_CLICK_AIR && e.getAction() != Action.RIGHT_CLICK_BLOCK) return;
+        if (!isSword(e.getItem())) return;
+
+        Player player = e.getPlayer();
+        Long expire = cooldowns.get(player.getUniqueId());
+        if (expire != null && System.currentTimeMillis()  entity instanceof LivingEntity && !entity.getUniqueId().equals(player.getUniqueId())
+        );
+
+        if (result != null && result.getHitEntity() instanceof LivingEntity target) {
+            cooldowns.put(player.getUniqueId(), System.currentTimeMillis() + COOLDOWN_MS);
+            player.setCooldown(e.getItem().getType(), COOLDOWN_TICKS);
+            castJudgementSkill(player, target);
+        } else {
+            player.sendActionBar(Component.text("前方 15 格內沒有鎖定到目標！", NamedTextColor.GRAY));
+        }
+    }
+
+    // 貼身直接右鍵點擊實體時也觸發技能
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onRightClickEntity(PlayerInteractEntityEvent e) {
+        if (e.getHand() != EquipmentSlot.HAND) return;
+        Player player = e.getPlayer();
+        ItemStack weapon = player.getInventory().getItemInMainHand();
+        if (!isSword(weapon) || !(e.getRightClicked() instanceof LivingEntity target)) return;
+
+        Long expire = cooldowns.get(player.getUniqueId());
+        if (expire != null && System.currentTimeMillis() < expire) {
+            double sec = (expire - System.currentTimeMillis()) / 1000.0;
+            player.sendActionBar(Component.text(String.format("烈焰審判冷卻中：剩餘 %.1f 秒", sec), NamedTextColor.YELLOW));
+            return;
+        }
+
+        cooldowns.put(player.getUniqueId(), System.currentTimeMillis() + COOLDOWN_MS);
+        player.setCooldown(weapon.getType(), COOLDOWN_TICKS);
+        castJudgementSkill(player, target);
     }
 
     @EventHandler
