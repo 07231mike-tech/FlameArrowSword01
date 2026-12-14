@@ -173,9 +173,9 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
         if (e.getEntity() instanceof Arrow a && a.getScoreboardTags().contains(TAG)) {
             Location l = (e.getHitEntity() != null) ? e.getHitEntity().getLocation().add(0, 1.0, 0) : a.getLocation();
             World w = l.getWorld();
-            w.spawnParticle(Particle.FIREWORK, l, 45, 0.4, 0.4, 0.4, 0.25);
-            w.spawnParticle(Particle.FLAME, l, 35, 0.5, 0.5, 0.5, 0.15);
-            w.spawnParticle(Particle.LAVA, l, 15, 0.3, 0.3, 0.3, 0.0);
+            w.spawnParticle(Particle.EXPLOSION, l, 3, 0.2, 0.2, 0.2, 0.0);
+            w.spawnParticle(Particle.FLAME, l, 50, 0.5, 0.5, 0.5, 0.2);
+            w.spawnParticle(Particle.LAVA, l, 25, 0.4, 0.4, 0.4, 0.0);
             w.playSound(l, Sound.ENTITY_GENERIC_EXPLODE, 1.0f, 1.2f);
             if (e.getHitEntity() instanceof LivingEntity t && t.isBlocking()) {
                 t.setFireTicks(200);
