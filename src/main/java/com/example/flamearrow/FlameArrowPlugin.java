@@ -122,7 +122,7 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
         if (t instanceof Player tp) tp.sendActionBar(Component.text("你被火焰鎖鏈禁錮，無法移動或使用珍珠/風彈！", NamedTextColor.RED));
 
         Arrow a = t.getWorld().spawn(t.getLocation().add(0, t.getHeight() + 8.0, 0), Arrow.class, ar -> {
-            ar.setShooter(p); ar.setGravity(false); ar.setPierceLevel(1); ar.setDamage(2857.1);
+            ar.setShooter(p); ar.setGravity(false); ar.setPierceLevel(1); ar.setDamage(1428.5);
             ar.setFireTicks(200); ar.setVisibleByDefault(false);
             ar.setPickupStatus(AbstractArrow.PickupStatus.DISALLOWED);
             ar.setVelocity(new Vector(0, -0.35, 0)); ar.addScoreboardTag(TAG);
@@ -181,7 +181,7 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
             w.playSound(l, Sound.ENTITY_GENERIC_EXPLODE, 1.0f, 1.2f);
             if (e.getHitEntity() instanceof Player tp && tp.isBlocking()) {
                 tp.setFireTicks(200);
-                tp.damage(1000.0, (a.getShooter() instanceof Entity sh) ? sh : a);
+                tp.damage(500.0, (a.getShooter() instanceof Entity sh) ? sh : a);
             }
             unpin(arrowTarget.remove(a.getUniqueId()));
             a.remove();
