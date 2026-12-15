@@ -1,7 +1,11 @@
 # 烈焰審判之劍 參數設定檔
-damage: 1000.0          # 落箭基礎傷害（半顆心 = 1 點）
-cooldown-seconds: 10    # 技能冷卻時間（秒）
-skill-range: 30.0       # 右鍵最大鎖定距離（格）
-spawn-height: 8.0       # 箭矢從目標頭頂上方幾格生成
-fall-speed: 0.35        # 箭矢垂直下落速度（越小越慢，建議 0.2 ~ 1.0）
+damage: 1000.0
+cooldown-seconds: 10
+skill-range: 30.0
+spawn-height: 8.0
+fall-speed: 0.35
 
+# 自動強制材質包設定（對應你的 GitHub 專案）
+github-user: "07231mike-tech"
+github-repo: "FlameArrowSword01"
+force-resource-pack: true
