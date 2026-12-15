@@ -81,6 +81,7 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
                 Component.text("冷卻 10 秒（冷卻期間可正常左鍵揮砍）", NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false)
             ));
             m.setUnbreakable(true);
+            m.setItemModel(new NamespacedKey(this, "judgement_sword"));
             m.getPersistentDataContainer().set(key, PersistentDataType.BYTE, (byte) 1);
             s.setItemMeta(m);
         }
