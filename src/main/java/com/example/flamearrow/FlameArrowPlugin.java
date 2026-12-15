@@ -21,6 +21,9 @@ import org.bukkit.potion.PotionEffectType;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Vector;
+import java.io.InputStream;
+import java.net.URI;
+import java.security.MessageDigest;
 import java.util.*;
 
 public class FlameArrowPlugin extends JavaPlugin implements Listener {
@@ -31,6 +34,9 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
     private final Map<UUID, Long> cd = new HashMap<>();
     private double dmg, range, height, speed;
     private int cdSec;
+    private boolean forcePack;
+    private String packUrl;
+    private byte[] packHash;
 
     @Override
     public void onEnable() {
@@ -50,7 +56,7 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
             e.registrar().register(Commands.literal("swordreload").requires(s -> s.getSender().hasPermission("flamearrow.reload"))
                 .executes(c -> {
                     reloadConfig(); loadCfg();
-                    c.getSource().getSender().sendMessage(Component.text("FlameArrowSword 設定檔已重新載入！", NamedTextColor.GREEN));
+                    c.getSource().getSender().sendMessage(Component.text("FlameArrowSword 設定檔與材質包驗證碼已更新！", NamedTextColor.GREEN));
                     return 1;
                 }).build());
         });
@@ -86,6 +92,33 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
         range = getConfig().getDouble("skill-range", 30.0);
         height = getConfig().getDouble("spawn-height", 8.0);
         speed = Math.max(0.05, getConfig().getDouble("fall-speed", 0.35));
+        forcePack = getConfig().getBoolean("force-resource-pack", true);
+        String user = getConfig().getString("github-user", "07231mike-tech");
+        String repo = getConfig().getString("github-repo", "FlameArrowSword01");
+        packUrl = "https://" + "github.com/" + user + "/" + repo + "/releases/download/latest/FlameArrowPack.zip";
+        packHash = null;
+        Bukkit.getScheduler().runTaskAsynchronously(this, () -> {
+            try (InputStream in = URI.create(packUrl).toURL().openStream()) {
+                MessageDigest md = MessageDigest.getInstance("SHA-1");
+                byte[] buf = new byte[8192]; int n;
+                while ((n = in.read(buf)) > 0) md.update(buf, 0, n);
+                packHash = md.digest();
+                getLogger().info("已成功從 GitHub 載入專屬材質包驗證碼！");
+            } catch (Exception ex) {
+                getLogger().warning("暫時無法讀取遠端材質包驗證碼，將直接推送網址：" + ex.getMessage());
+            }
+        });
+    }
+    @EventHandler
+    public void onJoin(PlayerJoinEvent e) {
+        if (forcePack && packUrl != null) {
+            Bukkit.getScheduler().runTaskLater(this, () -> {
+                if (e.getPlayer().isOnline()) {
+                    e.getPlayer().setResourcePack(packUrl, packHash,
+                        Component.text("本伺服器需要安裝「烈焰審判之劍」專屬材質包才能遊玩！", NamedTextColor.GOLD), true);
+                }
+            }, 10L);
+        }
     }
 
     private ItemStack makeSword() {
@@ -105,6 +138,7 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
         }
         return s;
     }
+
     private boolean isSword(ItemStack i) { return i != null && i.hasItemMeta() && i.getItemMeta().getPersistentDataContainer().has(key, PersistentDataType.BYTE); }
 
     private boolean onCd(Player p) {
@@ -200,3 +234,4 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
     @EventHandler public void onDeath(EntityDeathEvent e) { unpin(e.getEntity().getUniqueId()); }
     @EventHandler public void onQuit(PlayerQuitEvent e) { unpin(e.getPlayer().getUniqueId()); cd.remove(e.getPlayer().getUniqueId()); }
 }
+
