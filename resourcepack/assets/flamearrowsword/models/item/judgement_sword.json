@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/handheld",
+  "textures": {
+    "layer0": "flamearrowsword:item/judgement_sword"
+  }
+}
