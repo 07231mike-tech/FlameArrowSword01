@@ -29,21 +29,31 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
     private final Map<UUID, Location> pinned = new HashMap<>();
     private final Map<UUID, UUID> arrowTarget = new HashMap<>();
     private final Map<UUID, Long> cd = new HashMap<>();
+    private double dmg, range, height, speed;
+    private int cdSec;
 
     @Override
     public void onEnable() {
+        saveDefaultConfig();
+        loadCfg();
         key = new NamespacedKey(this, "exclusive_flame_sword");
         getServer().getPluginManager().registerEvents(this, this);
-        getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, e -> e.registrar().register(
-            Commands.literal("givesword").requires(s -> s.getSender().hasPermission("flamearrow.give"))
+        getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, e -> {
+            e.registrar().register(Commands.literal("givesword").requires(s -> s.getSender().hasPermission("flamearrow.give"))
                 .executes(c -> {
                     if (c.getSource().getSender() instanceof Player p) {
                         p.getInventory().addItem(makeSword());
                         p.sendMessage(Component.text("已獲得專屬武器：烈焰審判之劍！", NamedTextColor.GOLD));
                     }
                     return 1;
-                }).build()
-        ));
+                }).build());
+            e.registrar().register(Commands.literal("swordreload").requires(s -> s.getSender().hasPermission("flamearrow.reload"))
+                .executes(c -> {
+                    reloadConfig(); loadCfg();
+                    c.getSource().getSender().sendMessage(Component.text("FlameArrowSword 設定檔已重新載入！", NamedTextColor.GREEN));
+                    return 1;
+                }).build());
+        });
 
         new BukkitRunnable() {
             double ang = 0;
@@ -70,15 +80,23 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
         }.runTaskTimer(this, 0L, 1L);
     }
 
+    private void loadCfg() {
+        dmg = getConfig().getDouble("damage", 1000.0);
+        cdSec = getConfig().getInt("cooldown-seconds", 10);
+        range = getConfig().getDouble("skill-range", 30.0);
+        height = getConfig().getDouble("spawn-height", 8.0);
+        speed = Math.max(0.05, getConfig().getDouble("fall-speed", 0.35));
+    }
+
     private ItemStack makeSword() {
         ItemStack s = new ItemStack(Material.NETHERITE_SWORD);
         ItemMeta m = s.getItemMeta();
         if (m != null) {
             m.displayName(Component.text("烈焰審判之劍", NamedTextColor.GOLD, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
             m.lore(List.of(
-                Component.text("右鍵鎖定（30 格）：火焰鎖鏈禁錮並封鎖珍珠/風彈", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
-                Component.text("高空降下無視盾牌爆裂烈焰箭（傷害 1000）", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false),
-                Component.text("冷卻 10 秒（冷卻期間可正常左鍵揮砍）", NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false)
+                Component.text("右鍵鎖定（" + (int) range + " 格）：火焰鎖鏈禁錮並封鎖珍珠/風彈", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                Component.text("高空降下無視盾牌爆裂烈焰箭（傷害 " + (int) dmg + "）", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false),
+                Component.text("冷卻 " + cdSec + " 秒（冷卻期間可正常左鍵揮砍）", NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false)
             ));
             m.setUnbreakable(true);
             m.setItemModel(new NamespacedKey(this, "judgement_sword"));
@@ -87,10 +105,7 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
         }
         return s;
     }
-
-    private boolean isSword(ItemStack i) {
-        return i != null && i.hasItemMeta() && i.getItemMeta().getPersistentDataContainer().has(key, PersistentDataType.BYTE);
-    }
+    private boolean isSword(ItemStack i) { return i != null && i.hasItemMeta() && i.getItemMeta().getPersistentDataContainer().has(key, PersistentDataType.BYTE); }
 
     private boolean onCd(Player p) {
         Long exp = cd.get(p.getUniqueId());
@@ -111,8 +126,8 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
     }
 
     private void cast(Player p, ItemStack w, LivingEntity t) {
-        cd.put(p.getUniqueId(), System.currentTimeMillis() + 10_000L);
-        p.setCooldown(w.getType(), 200);
+        cd.put(p.getUniqueId(), System.currentTimeMillis() + (cdSec * 1000L));
+        p.setCooldown(w.getType(), cdSec * 20);
         pinned.put(t.getUniqueId(), t.getLocation().clone());
         t.setVelocity(new Vector(0, 0, 0));
         t.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 100, 10, false, false));
@@ -121,11 +136,10 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
         if (t instanceof Mob m) { m.setTarget(null); m.setAware(false); }
         if (t instanceof Player tp) tp.sendActionBar(Component.text("你被火焰鎖鏈禁錮，無法移動或使用珍珠/風彈！", NamedTextColor.RED));
 
-        Arrow a = t.getWorld().spawn(t.getLocation().add(0, t.getHeight() + 8.0, 0), Arrow.class, ar -> {
-            ar.setShooter(p); ar.setGravity(false); ar.setPierceLevel(1); ar.setDamage(1428.5);
-            ar.setFireTicks(200); ar.setVisibleByDefault(false);
-            ar.setPickupStatus(AbstractArrow.PickupStatus.DISALLOWED);
-            ar.setVelocity(new Vector(0, -0.35, 0)); ar.addScoreboardTag(TAG);
+        Arrow a = t.getWorld().spawn(t.getLocation().add(0, t.getHeight() + height, 0), Arrow.class, ar -> {
+            ar.setShooter(p); ar.setGravity(false); ar.setPierceLevel(1); ar.setDamage(dmg / speed);
+            ar.setFireTicks(200); ar.setVisibleByDefault(false); ar.setPickupStatus(AbstractArrow.PickupStatus.DISALLOWED);
+            ar.setVelocity(new Vector(0, -speed, 0)); ar.addScoreboardTag(TAG);
         });
 
         new BukkitRunnable() {
@@ -138,7 +152,7 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
 
         UUID tid = t.getUniqueId(), aid = a.getUniqueId();
         arrowTarget.put(aid, tid);
-        Bukkit.getScheduler().runTaskLater(this, () -> { if (arrowTarget.remove(aid) != null) { unpin(tid); if (a.isValid()) a.remove(); } }, 100L);
+        Bukkit.getScheduler().runTaskLater(this, () -> { if (arrowTarget.remove(aid) != null) { unpin(tid); if (a.isValid()) a.remove(); } }, 120L);
     }
 
     @EventHandler(priority = EventPriority.HIGH)
@@ -147,17 +161,15 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
         if (pinned.containsKey(p.getUniqueId()) && it != null && (it.getType() == Material.ENDER_PEARL || it.getType() == Material.WIND_CHARGE)) {
             e.setCancelled(true); p.sendActionBar(Component.text("禁錮期間無法使用珍珠或風彈！", NamedTextColor.RED)); return;
         }
-        if (e.getHand() != EquipmentSlot.HAND || (e.getAction() != Action.RIGHT_CLICK_AIR && e.getAction() != Action.RIGHT_CLICK_BLOCK)) return;
-        if (!isSword(it) || onCd(p)) return;
-        RayTraceResult r = p.getWorld().rayTraceEntities(p.getEyeLocation(), p.getEyeLocation().getDirection(), 30.0, 0.8, ent -> ent instanceof LivingEntity && !ent.getUniqueId().equals(p.getUniqueId()));
+        if (e.getHand() != EquipmentSlot.HAND || (e.getAction() != Action.RIGHT_CLICK_AIR && e.getAction() != Action.RIGHT_CLICK_BLOCK) || !isSword(it) || onCd(p)) return;
+        RayTraceResult r = p.getWorld().rayTraceEntities(p.getEyeLocation(), p.getEyeLocation().getDirection(), range, 0.8, ent -> ent instanceof LivingEntity && !ent.getUniqueId().equals(p.getUniqueId()));
         if (r != null && r.getHitEntity() instanceof LivingEntity t) cast(p, it, t);
-        else p.sendActionBar(Component.text("前方 30 格內沒有鎖定到目標！", NamedTextColor.GRAY));
+        else p.sendActionBar(Component.text("前方 " + (int) range + " 格內沒有鎖定到目標！", NamedTextColor.GRAY));
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onLaunch(ProjectileLaunchEvent e) {
-        EntityType type = e.getEntityType();
-        if (e.getEntity().getShooter() instanceof Player p && pinned.containsKey(p.getUniqueId()) && (type == EntityType.ENDER_PEARL || type == EntityType.WIND_CHARGE)) {
+        if (e.getEntity().getShooter() instanceof Player p && pinned.containsKey(p.getUniqueId()) && (e.getEntityType() == EntityType.ENDER_PEARL || e.getEntityType() == EntityType.WIND_CHARGE)) {
             e.setCancelled(true); p.sendActionBar(Component.text("禁錮期間無法使用珍珠或風彈！", NamedTextColor.RED));
         }
     }
@@ -179,10 +191,7 @@ public class FlameArrowPlugin extends JavaPlugin implements Listener {
             w.spawnParticle(Particle.SOUL_FIRE_FLAME, l, 30, 0.4, 0.4, 0.4, 0.2);
             w.spawnParticle(Particle.LAVA, l, 25, 0.4, 0.4, 0.4, 0.0);
             w.playSound(l, Sound.ENTITY_GENERIC_EXPLODE, 1.0f, 1.2f);
-            if (e.getHitEntity() instanceof Player tp && tp.isBlocking()) {
-                tp.setFireTicks(200);
-                tp.damage(500.0, (a.getShooter() instanceof Entity sh) ? sh : a);
-            }
+            if (e.getHitEntity() instanceof Player tp && tp.isBlocking()) { tp.setFireTicks(200); tp.damage(dmg, (a.getShooter() instanceof Entity sh) ? sh : a); }
             unpin(arrowTarget.remove(a.getUniqueId()));
             a.remove();
         }
